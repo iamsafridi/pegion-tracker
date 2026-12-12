@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Database Restore - Pigeon Racing Tracker</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 900px;
+            margin: 50px auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+        h1 {
+            color: #667eea;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            color: #718096;
+            margin-bottom: 30px;
+        }
+        .warning-box {
+            background: #fef5e7;
+            border-left: 4px solid #f39c12;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 5px;
+        }
+        .warning-box h3 {
+            margin-top: 0;
+            color: #d68910;
+        }
+        .info-box {
+            background: #f7fafc;
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 5px;
+        }
+        .file-upload {
+            border: 3px dashed #667eea;
+            border-radius: 10px;
+            padding: 40px;
+            text-align: center;
+            margin: 20px 0;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        .file-upload:hover {
+            background: #f7fafc;
+            border-color: #764ba2;
+        }
+        .file-upload input {
+            display: none;
+        }
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 10px 5px;
+            transition: all 0.3s ease;
+        }
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .btn-danger {
+            background: linear-gradient(135deg, #f56565 0%, #c53030 100%);
+        }
+        #status {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            display: none;
+        }
+        .success { background: #c6f6d5; color: #2f855a; display: block; border: 2px solid #9ae6b4; }
+        .error { background: #fed7d7; color: #c53030; display: block; border: 2px solid #feb2b2; }
+        .info { background: #bee3f8; color: #2b6cb0; display: block; border: 2px solid #90cdf4; }
+        #fileInfo {
+            background: #f7fafc;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔄 Database Restore System</h1>
+        <p class="subtitle">Restore your database from a backup file</p>
+
+        <div class="warning-box">
+            <h3>⚠️ Important Warning</h3>
+            <p><strong>This will add all races from the backup to your current database.</strong></p>
+            <p>Existing races will NOT be deleted. If you want to completely replace your database, you must manually delete existing races first from Firebase console.</p>
+        </div>
+
+        <div class="info-box">
+            <h3>📋 How to Use</h3>
+            <ol>
+                <li>Click the upload area below</li>
+                <li>Select your backup JSON file</li>
+                <li>Review the backup information</li>
+                <li>Click "Restore Database" to import</li>
+            </ol>
+        </div>
+
+        <div class="file-upload" onclick="document.getElementById('fileInput').click()">
+            <input type="file" id="fileInput" accept=".json" onchange="handleFileSelect(event)">
+            <p style="font-size: 48px; margin: 0;">📁</p>
+            <p style="font-size: 18px; margin: 10px 0;">Click to select backup file</p>
+            <p style="color: #718096; font-size: 14px;">Accepts .json files only</p>
+        </div>
+
+        <div id="fileInfo"></div>
+
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button id="restoreBtn" onclick="restoreDatabase()" disabled>
+                🔄 Restore Database
+            </button>
+            <button onclick="window.location.href='index.html'">
+                🏠 Back to Main App
+            </button>
+        </div>
+
+        <div id="status"></div>
+    </div>
+
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+    <script src="firebase-config.js"></script>
+    <script>
+        let backupData = null;
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    backupData = JSON.parse(e.target.result);
+                    
+                    // Validate backup structure
+                    if (!backupData.races || !Array.isArray(backupData.races)) {
+                        throw new Error('Invalid backup file format');
+                    }
+
+                    // Display file info
+                    const fileInfo = document.getElementById('fileInfo');
+                    fileInfo.innerHTML = `
+                        <h3>✅ Backup File Loaded</h3>
+                        <p><strong>File:</strong> ${file.name}</p>
+                        <p><strong>Backup Date:</strong> ${backupData.metadata?.backupDateFormatted || 'Unknown'}</p>
+                        <p><strong>Total Races:</strong> ${backupData.races.length}</p>
+                        <p><strong>Total Pigeons:</strong> ${backupData.metadata?.totalPigeons || 'Unknown'}</p>
+                        <p><strong>Unique Lofts:</strong> ${backupData.metadata?.uniqueLofts || 'Unknown'}</p>
+                    `;
+                    fileInfo.style.display = 'block';
+
+                    document.getElementById('restoreBtn').disabled = false;
+
+                } catch (error) {
+                    alert('Error reading backup file: ' + error.message);
+                    backupData = null;
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        async function restoreDatabase() {
+            if (!backupData) {
+                alert('Please select a backup file first');
+                return;
+            }
+
+            const confirmed = confirm(
+                `This will restore ${backupData.races.length} races to your database.\n\n` +
+                `Existing races will NOT be deleted.\n\n` +
+                `Do you want to continue?`
+            );
+
+            if (!confirmed) return;
+
+            const statusDiv = document.getElementById('status');
+            const restoreBtn = document.getElementById('restoreBtn');
+
+            try {
+                restoreBtn.disabled = true;
+                statusDiv.className = 'info';
+                statusDiv.textContent = '🔄 Restoring database... Please wait...';
+                statusDiv.style.display = 'block';
+
+                let successCount = 0;
+                let errorCount = 0;
+
+                // Restore each race
+                for (let i = 0; i < backupData.races.length; i++) {
+                    const race = backupData.races[i];
+                    
+                    statusDiv.textContent = `🔄 Restoring race ${i + 1} of ${backupData.races.length}: ${race.name}`;
+
+                    try {
+                        // Remove the old ID to create a new one
+                        const raceData = { ...race };
+                        delete raceData.id;
+
+                        await window.firebaseService.addRace(raceData);
+                        successCount++;
+                    } catch (error) {
+                        console.error('Error restoring race:', race.name, error);
+                        errorCount++;
+                    }
+                }
+
+                if (errorCount === 0) {
+                    statusDiv.className = 'success';
+                    statusDiv.innerHTML = `
+                        ✅ <strong>Restore Complete!</strong><br>
+                        Successfully restored ${successCount} races<br>
+                        <br>
+                        <a href="index.html">Go to Main App</a>
+                    `;
+                } else {
+                    statusDiv.className = 'error';
+                    statusDiv.innerHTML = `
+                        ⚠️ <strong>Restore Completed with Errors</strong><br>
+                        Successfully restored: ${successCount} races<br>
+                        Failed: ${errorCount} races<br>
+                        Check console for details.
+                    `;
+                }
+
+                restoreBtn.disabled = false;
+
+            } catch (error) {
+                console.error('Restore error:', error);
+                statusDiv.className = 'error';
+                statusDiv.innerHTML = `
+                    ❌ <strong>Restore Failed</strong><br>
+                    Error: ${error.message}
+                `;
+                restoreBtn.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>

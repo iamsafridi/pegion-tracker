@@ -93,6 +93,9 @@ async function initializeFirebase() {
 
         // Set up real-time listener
         racesListener = window.firebaseService.onRacesSnapshot((updatedRaces) => {
+            console.log('📡 Real-time update received:', updatedRaces.length, 'races');
+            
+            const previousRaceCount = races.length;
             races = updatedRaces;
             populateRaceSelector();
 
@@ -100,11 +103,17 @@ async function initializeFirebase() {
             if (currentRaceId) {
                 const currentRace = races.find(r => r.id === currentRaceId);
                 if (currentRace) {
-                    // Update the dropdown selection
-                    document.getElementById('raceSelect').value = currentRaceId;
+                    // Race still exists, update the dropdown selection
+                    const raceSelect = document.getElementById('raceSelect');
+                    if (raceSelect.value !== currentRaceId) {
+                        console.log('Updating dropdown to current race:', currentRaceId);
+                        raceSelect.value = currentRaceId;
+                    }
+                    // Only refresh view if race data changed
                     switchRace();
                 } else {
                     // Current race was deleted, select first available
+                    console.warn('Current race no longer exists, selecting first available');
                     if (races.length > 0) {
                         currentRaceId = races[0].id;
                         document.getElementById('raceSelect').value = currentRaceId;
@@ -116,9 +125,15 @@ async function initializeFirebase() {
                 }
             } else if (races.length > 0 && !currentRaceId) {
                 // No race selected but races available, select the first one
+                console.log('No race selected, auto-selecting first race');
                 currentRaceId = races[0].id;
                 document.getElementById('raceSelect').value = currentRaceId;
                 switchRace();
+            }
+            
+            // Log if new race was added
+            if (updatedRaces.length > previousRaceCount) {
+                console.log('✅ New race detected in real-time update');
             }
         });
 
@@ -290,7 +305,7 @@ function checkStoredAuth() {
 }
 
 function updateUIPermissions() {
-    const editButtons = document.querySelectorAll('#editRaceBtn, #copyRaceBtn, #addEntryBtn');
+    const editButtons = document.querySelectorAll('#editRaceBtn, #copyRaceBtn, #addEntryBtn, #importTxtBtn');
     const raceBtn = document.querySelector('.race-btn');
     const actionsHeader = document.querySelector('.actions-header');
     
@@ -429,24 +444,24 @@ function renderTable(data) {
 
         // Build the row HTML conditionally based on authentication
         let rowHTML = `
-            <td class="position-cell" style="background: #4a5568; color: white; text-align: center; font-weight: bold;">${entry.position}</td>
-            <td style="text-align: center; font-weight: bold; color: #667eea;">${entry.position}</td>
-            <td style="text-align: left; padding-left: 12px;">
+            <td data-label="Position" class="position-cell" style="background: #4a5568; color: white; text-align: center; font-weight: bold;">${entry.position}</td>
+            <td data-label="S/L" style="text-align: center; font-weight: bold; color: #667eea;">${entry.position}</td>
+            <td data-label="Loft" style="text-align: left; padding-left: 12px;">
                 <span class="loft-name ${loftColorClass}">${entry.loftName}</span>
             </td>
-            <td style="text-align: center;"><strong>${entry.ringNumber}</strong></td>
-            <td style="text-align: center;"><span class="culture-badge culture-${entry.culture}">${entry.culture}</span></td>
-            <td style="text-align: center;">${entryDistance}</td>
-            <td style="text-align: center;">${race ? race.releaseTime : 'N/A'}</td>
-            <td style="text-align: center;">
+            <td data-label="Ring No" style="text-align: center;"><strong>${entry.ringNumber}</strong></td>
+            <td data-label="Culture" style="text-align: center;"><span class="culture-badge culture-${entry.culture}">${entry.culture}</span></td>
+            <td data-label="Distance (KM)" style="text-align: center;">${entryDistance}</td>
+            <td data-label="Release" style="text-align: center;">${race ? race.releaseTime : 'N/A'}</td>
+            <td data-label="Trapping" style="text-align: center;">
                 ${entry.trappingTime || '<span style="color: #a0aec0; font-style: italic;">--:--:--</span>'}
                 <br><small>${statusBadge}</small>
             </td>
-            <td style="text-align: center;"><strong>${entry.totalTime || '--:--:--'}</strong></td>
-            <td style="text-align: center;">${entry.second || 0}</td>
-            <td style="text-align: center;">${entry.minute || 0}</td>
-            <td style="text-align: center;">${entry.velocity ? entry.velocity.toFixed(4) : '<span style="color: #a0aec0;">--</span>'}</td>
-            <td style="text-align: center;"><span class="club-badge">${entry.club}</span></td>
+            <td data-label="Total Time" style="text-align: center;"><strong>${entry.totalTime || '--:--:--'}</strong></td>
+            <td data-label="Second" style="text-align: center;">${entry.second || 0}</td>
+            <td data-label="Minute" style="text-align: center;">${entry.minute || 0}</td>
+            <td data-label="Velocity (YPM)" style="text-align: center;">${entry.velocity ? entry.velocity.toFixed(4) : '<span style="color: #a0aec0;">--</span>'}</td>
+            <td data-label="Club" style="text-align: center;"><span class="club-badge">${entry.club}</span></td>
         `;
         
         // Apply row style for missing pigeons
@@ -457,7 +472,7 @@ function renderTable(data) {
         // Only add actions column if user is authenticated
         if (isAuthenticated) {
             rowHTML += `
-                <td style="text-align: center;">
+                <td style="text-align: center;" data-label="Actions">
                     <div class="action-buttons">
                         <button class="btn-edit" onclick="editEntry(${entry.id})">
                             <i class="fas fa-edit"></i>
@@ -577,11 +592,13 @@ function switchRace() {
 
         if (isAuthenticated) {
             document.getElementById('addEntryBtn').disabled = false;
+            document.getElementById('importTxtBtn').disabled = false;
             document.getElementById('editRaceBtn').disabled = false;
             document.getElementById('copyRaceBtn').disabled = false;
             // Delete button always hidden - only admin can delete from database
         } else {
             document.getElementById('addEntryBtn').disabled = true;
+            document.getElementById('importTxtBtn').disabled = true;
             document.getElementById('editRaceBtn').disabled = true;
             document.getElementById('copyRaceBtn').disabled = true;
         }
@@ -598,6 +615,7 @@ function switchRace() {
         document.getElementById('currentRaceInfo').textContent = 'Select a race to view';
         document.getElementById('raceHeaderSection').style.display = 'none';
         document.getElementById('addEntryBtn').disabled = true;
+        document.getElementById('importTxtBtn').disabled = true;
         document.getElementById('editRaceBtn').disabled = true;
         document.getElementById('copyRaceBtn').disabled = true;
         document.getElementById('downloadBtn').disabled = true;
@@ -1093,15 +1111,39 @@ async function handleRaceFormSubmit(e) {
         } else {
             // Add new race
             if (isFirebaseEnabled) {
+                console.log('Creating new race in Firebase...');
                 const newRaceId = await window.firebaseService.addRace(formData);
+                console.log('New race created with ID:', newRaceId);
+                
+                // Store the new race ID immediately
                 currentRaceId = newRaceId;
+                
                 showNotification('Race created successfully', 'success');
 
-                // Wait a moment for the real-time listener to update, then select the new race
-                setTimeout(() => {
-                    document.getElementById('raceSelect').value = currentRaceId;
-                    switchRace();
-                }, 500);
+                // Wait for real-time listener to update races array
+                let attempts = 0;
+                const maxAttempts = 10;
+                const checkInterval = setInterval(() => {
+                    attempts++;
+                    const newRace = races.find(r => r.id === newRaceId);
+                    
+                    if (newRace) {
+                        console.log('New race found in races array, selecting it');
+                        clearInterval(checkInterval);
+                        document.getElementById('raceSelect').value = newRaceId;
+                        switchRace();
+                    } else if (attempts >= maxAttempts) {
+                        console.warn('Race not found after', maxAttempts, 'attempts, forcing refresh');
+                        clearInterval(checkInterval);
+                        // Force refresh races from Firebase
+                        window.firebaseService.getAllRaces().then(allRaces => {
+                            races = allRaces;
+                            populateRaceSelector();
+                            document.getElementById('raceSelect').value = newRaceId;
+                            switchRace();
+                        });
+                    }
+                }, 200);
 
             } else {
                 const newRace = {
@@ -2617,3 +2659,125 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 });
+
+
+// ===================== TXT IMPORT (TauRIS Entry List) =====================
+const CULTURE_CODE_MAP = {
+    BLUE: 'blue', CHQE: 'chekr', CHEQ: 'chekr', CHEK: 'chekr', RCHK: 'rchek',
+    MILY: 'mily', PIET: 'piet', WHIT: 'white', BLAC: 'black', GRZL: 'grizzel',
+    RED: 'red'
+};
+
+// Pure parser: takes the text of a TauRIS entry list and returns { entries, skipped, meta }
+function parseTaurisEntryList(text) {
+    const entries = [];
+    const skipped = [];
+    const meta = {};
+    let currentLoft = '';
+
+    // Loft header, e.g. "01.01.01.010  MASUD LOFT            0023 0001-0023"
+    const loftRe = /^\s*\d{2}\.\d{2}\.\d{2}\.\d{3}\s+(.+?)\s{2,}\d{4}\s+\d{4}-\d{4}\s*$/;
+    // Entry row, e.g. "0002 BAN     25CNRP 52801H+ GRZL A452594200  10.20:05:35  0001"
+    const rowRe = /^\s*(\d{4})\s+[A-Z]{3}\s+(\d{2})([A-Z]{3,5})\s*(\d+)([A-Z]?)\+?\s+([A-Z]{3,4})\s+([0-9A-F]+)\s+(\d{2})\.(\d{2}:\d{2}:\d{2})\s+(\d{4})/i;
+
+    text.split(/\r?\n/).forEach(line => {
+        const loftMatch = line.match(loftRe);
+        if (loftMatch) { currentLoft = loftMatch[1].trim(); return; }
+
+        const m = line.match(rowRe);
+        if (!m) return;
+
+        const [, , yy, clubCode, digits, sex, cultureCode, , , entryTime] = m;
+        const culture = CULTURE_CODE_MAP[cultureCode.toUpperCase()];
+        const ringNumber = `${yy}-${digits}${sex.toUpperCase()}`;
+
+        if (!culture) {
+            skipped.push(`${ringNumber} (unknown colour "${cultureCode}")`);
+            return;
+        }
+        entries.push({
+            loftName: currentLoft,
+            ringNumber,
+            culture,
+            clubCode,
+            entryTime
+        });
+    });
+
+    const dateMatch = text.match(/(\d{2})\.(\d{2})\.(\d{2})-\d{2}:\d{2}:\d{2}/);
+    if (dateMatch) meta.printedDate = `20${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
+    return { entries, skipped, meta };
+}
+
+function openImportTxt() {
+    if (!isAuthenticated) { alert('You need to be authenticated to import entries'); return; }
+    if (!getCurrentRace()) { alert('Please select or create a race first'); return; }
+    const input = document.getElementById('importTxtInput');
+    input.value = '';
+    input.click();
+}
+
+async function handleImportTxtFile(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const race = getCurrentRace();
+    if (!race) { alert('Please select a race first'); return; }
+
+    try {
+        const text = await file.text();
+        const { entries, skipped } = parseTaurisEntryList(text);
+
+        if (entries.length === 0) {
+            alert('No entries found in this file. Is it a TauRIS entry list (.txt)?');
+            return;
+        }
+
+        const existing = new Set(race.entries.map(e => (e.ringNumber || '').toLowerCase()));
+        const fresh = [];
+        const duplicates = [];
+        entries.forEach(e => {
+            const key = e.ringNumber.toLowerCase();
+            if (existing.has(key)) { duplicates.push(e.ringNumber); return; }
+            existing.add(key);
+            fresh.push(e);
+        });
+
+        const lofts = [...new Set(fresh.map(e => e.loftName))].join(', ') || '-';
+        let msg = `Import into "${race.name}"?\n\n` +
+            `Lofts: ${lofts}\n` +
+            `New entries: ${fresh.length}\n` +
+            `Duplicates skipped: ${duplicates.length}\n` +
+            `Unrecognised (skipped): ${skipped.length}` +
+            (skipped.length ? `\n  ${skipped.join('\n  ')}` : '') +
+            `\n\nEntries are added as "Registered" (no trapping time).`;
+        if (fresh.length === 0 || !confirm(msg)) return;
+
+        const baseId = Date.now();
+        fresh.forEach((e, i) => {
+            race.entries.push({
+                id: baseId + i,
+                position: race.entries.length + 1,
+                loftName: e.loftName,
+                ringNumber: e.ringNumber,
+                culture: e.culture,
+                distance: null,
+                trappingTime: null,
+                club: 'CNRPA',
+                returnStatus: 'registered',
+                totalTime: '--:--:--',
+                second: 0,
+                minute: 0,
+                velocity: 0
+            });
+        });
+
+        loadData();
+        updateStats();
+        populateFilters();
+        await saveRaceData(race);
+        showNotification(`Imported ${fresh.length} entries`, 'success');
+    } catch (error) {
+        console.error('Import failed:', error);
+        showNotification('Import failed: ' + error.message, 'error');
+    }
+}

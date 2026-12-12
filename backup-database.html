@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Database Backup - Pigeon Racing Tracker</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 900px;
+            margin: 50px auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+        h1 {
+            color: #667eea;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            color: #718096;
+            margin-bottom: 30px;
+        }
+        .info-box {
+            background: #f7fafc;
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 5px;
+        }
+        .info-box h3 {
+            margin-top: 0;
+            color: #4a5568;
+        }
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 10px 5px;
+            transition: all 0.3s ease;
+        }
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .btn-secondary {
+            background: linear-gradient(135deg, #48bb78 0%, #38a169 100%);
+        }
+        #status {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            display: none;
+        }
+        .success {
+            background: #c6f6d5;
+            color: #2f855a;
+            display: block;
+            border: 2px solid #9ae6b4;
+        }
+        .error {
+            background: #fed7d7;
+            color: #c53030;
+            display: block;
+            border: 2px solid #feb2b2;
+        }
+        .info {
+            background: #bee3f8;
+            color: #2b6cb0;
+            display: block;
+            border: 2px solid #90cdf4;
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .stat-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+        }
+        .stat-card h2 {
+            margin: 0;
+            font-size: 36px;
+        }
+        .stat-card p {
+            margin: 5px 0 0 0;
+            opacity: 0.9;
+        }
+        .button-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🗄️ Database Backup System</h1>
+        <p class="subtitle">Download a complete copy of your Firebase database</p>
+
+        <div class="info-box">
+            <h3>📋 What This Does</h3>
+            <p>This tool downloads your entire Firebase database as a JSON file to your computer. You can use this for:</p>
+            <ul>
+                <li>Regular backups of your data</li>
+                <li>Data recovery if something goes wrong</li>
+                <li>Migrating to a different system</li>
+                <li>Analyzing your data offline</li>
+            </ul>
+        </div>
+
+        <div class="stats" id="statsContainer" style="display: none;">
+            <div class="stat-card">
+                <h2 id="totalRaces">0</h2>
+                <p>Total Races</p>
+            </div>
+            <div class="stat-card">
+                <h2 id="totalPigeons">0</h2>
+                <p>Total Pigeons</p>
+            </div>
+            <div class="stat-card">
+                <h2 id="totalLofts">0</h2>
+                <p>Unique Lofts</p>
+            </div>
+        </div>
+
+        <div class="button-group">
+            <button id="backupBtn" onclick="backupDatabase()">
+                <i class="fas fa-download"></i> Download Full Backup
+            </button>
+            <button class="btn-secondary" onclick="window.location.href='index.html'">
+                <i class="fas fa-home"></i> Back to Main App
+            </button>
+        </div>
+
+        <div id="status"></div>
+    </div>
+
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/js/all.min.js"></script>
+    <script src="firebase-config.js"></script>
+    <script>
+        async function backupDatabase() {
+            const statusDiv = document.getElementById('status');
+            const backupBtn = document.getElementById('backupBtn');
+            const statsContainer = document.getElementById('statsContainer');
+            
+            try {
+                backupBtn.disabled = true;
+                statusDiv.className = 'info';
+                statusDiv.textContent = '📡 Connecting to Firebase and fetching all data...';
+                statusDiv.style.display = 'block';
+                
+                // Fetch all races from Firebase
+                const races = await window.firebaseService.getAllRaces();
+                
+                if (races.length === 0) {
+                    statusDiv.className = 'error';
+                    statusDiv.textContent = '⚠️ No data found in database. Nothing to backup.';
+                    backupBtn.disabled = false;
+                    return;
+                }
+                
+                // Calculate statistics
+                let totalPigeons = 0;
+                const uniqueLofts = new Set();
+                
+                races.forEach(race => {
+                    if (race.entries && Array.isArray(race.entries)) {
+                        totalPigeons += race.entries.length;
+                        race.entries.forEach(entry => {
+                            if (entry.loftName) {
+                                uniqueLofts.add(entry.loftName);
+                            }
+                        });
+                    }
+                });
+                
+                // Display statistics
+                document.getElementById('totalRaces').textContent = races.length;
+                document.getElementById('totalPigeons').textContent = totalPigeons;
+                document.getElementById('totalLofts').textContent = uniqueLofts.size;
+                statsContainer.style.display = 'grid';
+                
+                statusDiv.textContent = '💾 Preparing backup file...';
+                
+                // Create backup object with metadata
+                const backup = {
+                    metadata: {
+                        backupDate: new Date().toISOString(),
+                        backupDateFormatted: new Date().toLocaleString(),
+                        totalRaces: races.length,
+                        totalPigeons: totalPigeons,
+                        uniqueLofts: uniqueLofts.size,
+                        version: '1.0',
+                        source: 'Pigeon Racing Tracker'
+                    },
+                    races: races
+                };
+                
+                // Convert to JSON
+                const jsonString = JSON.stringify(backup, null, 2);
+                const blob = new Blob([jsonString], { type: 'application/json' });
+                
+                // Create download link
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                
+                // Generate filename with timestamp
+                const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
+                a.download = `pigeon-racing-backup-${timestamp}.json`;
+                
+                // Trigger download
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                
+                statusDiv.className = 'success';
+                statusDiv.innerHTML = `
+                    ✅ <strong>Backup Complete!</strong><br>
+                    📁 File: pigeon-racing-backup-${timestamp}.json<br>
+                    📊 ${races.length} races with ${totalPigeons} pigeons backed up<br>
+                    💾 File size: ${(blob.size / 1024).toFixed(2)} KB
+                `;
+                
+                backupBtn.disabled = false;
+                
+            } catch (error) {
+                console.error('Backup error:', error);
+                statusDiv.className = 'error';
+                statusDiv.innerHTML = `
+                    ❌ <strong>Backup Failed</strong><br>
+                    Error: ${error.message}<br>
+                    Please check your Firebase connection and try again.
+                `;
+                backupBtn.disabled = false;
+            }
+        }
+        
+        // Auto-load stats on page load
+        window.addEventListener('DOMContentLoaded', async () => {
+            try {
+                const races = await window.firebaseService.getAllRaces();
+                
+                if (races.length > 0) {
+                    let totalPigeons = 0;
+                    const uniqueLofts = new Set();
+                    
+                    races.forEach(race => {
+                        if (race.entries && Array.isArray(race.entries)) {
+                            totalPigeons += race.entries.length;
+                            race.entries.forEach(entry => {
+                                if (entry.loftName) {
+                                    uniqueLofts.add(entry.loftName);
+                                }
+                            });
+                        }
+                    });
+                    
+                    document.getElementById('totalRaces').textContent = races.length;
+                    document.getElementById('totalPigeons').textContent = totalPigeons;
+                    document.getElementById('totalLofts').textContent = uniqueLofts.size;
+                    document.getElementById('statsContainer').style.display = 'grid';
+                }
+            } catch (error) {
+                console.error('Error loading stats:', error);
+            }
+        });
+    </script>
+</body>
+</html>
