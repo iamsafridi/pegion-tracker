@@ -2083,3 +2083,11 @@ button, .btn-edit, .btn-delete { touch-action: manipulation; }
     .race-table tbody td[data-label="Trapping"]::before { flex-basis: 100%; }
     .race-table tbody td[data-label="Club"] .club-badge { align-self: flex-start; padding: 2px 10px; }
 }
+
+/* Phone modal + header polish */
+@media (max-width: 768px) {
+    .header-actions #importTxtBtn { grid-column: 1 / -1; }
+    .modal-content input[type="date"], .modal-content input[type="time"],
+    .modal-content input[type="number"], .modal-content input[type="text"],
+    .modal-content select { width: 100%; max-width: 100%; display: block; }
+}

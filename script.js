@@ -440,6 +440,9 @@ function renderTable(data) {
             rowStyle = 'background-color: #fff5f5;'; // Light red background for missing pigeons
         } else {
             statusBadge = '<span style="color: #a0aec0; font-style: italic;">Registered</span>';
+            if (entry.entryTime) {
+                statusBadge += ` <span style="color:#718096;font-style:normal;">· Entered ${entry.entryDate ? formatDate(entry.entryDate) + ' ' : ''}${entry.entryTime}${entry.chipCode ? ' · Chip ' + entry.chipCode : ''}</span>`;
+            }
         }
 
         // Build the row HTML conditionally based on authentication
@@ -1824,7 +1827,7 @@ function downloadPDF() {
 
         // Save the PDF
         const fileName = `${race.name.replace(/\s+/g, '_')}_${race.date}_Results.pdf`;
-        doc.save(fileName);
+        savePdfFile(doc, fileName);
 
     } catch (error) {
         console.error('PDF generation error:', error);
@@ -2669,25 +2672,34 @@ const CULTURE_CODE_MAP = {
 };
 
 // Pure parser: takes the text of a TauRIS entry list and returns { entries, skipped, meta }
+// Every column of each row is kept: bird no., ring, colour, chip code, entry date/time, entry order.
 function parseTaurisEntryList(text) {
     const entries = [];
     const skipped = [];
     const meta = {};
     let currentLoft = '';
+    let currentLoftCode = '';
+
+    // Print date in the page header, e.g. "10.12.26-20:12:13" (dd.mm.yy-hh:mm:ss)
+    const dateMatch = text.match(/(\d{2})\.(\d{2})\.(\d{2})-\d{2}:\d{2}:\d{2}/);
+    const yearMonth = dateMatch ? `20${dateMatch[3]}-${dateMatch[2]}` : null;
+    if (dateMatch) meta.printedDate = `20${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
+    const controlMatch = text.match(/Control No\.:\s*(\S+)/);
+    if (controlMatch) meta.controlNo = controlMatch[1];
 
     // Loft header, e.g. "01.01.01.010  MASUD LOFT            0023 0001-0023"
-    const loftRe = /^\s*\d{2}\.\d{2}\.\d{2}\.\d{3}\s+(.+?)\s{2,}\d{4}\s+\d{4}-\d{4}\s*$/;
+    const loftRe = /^\s*(\d{2}\.\d{2}\.\d{2}\.\d{3})\s+(.+?)\s{2,}\d{4}\s+\d{4}-\d{4}\s*$/;
     // Entry row, e.g. "0002 BAN     25CNRP 52801H+ GRZL A452594200  10.20:05:35  0001"
     const rowRe = /^\s*(\d{4})\s+[A-Z]{3}\s+(\d{2})([A-Z]{3,5})\s*(\d+)([A-Z]?)\+?\s+([A-Z]{3,4})\s+([0-9A-F]+)\s+(\d{2})\.(\d{2}:\d{2}:\d{2})\s+(\d{4})/i;
 
     text.split(/\r?\n/).forEach(line => {
         const loftMatch = line.match(loftRe);
-        if (loftMatch) { currentLoft = loftMatch[1].trim(); return; }
+        if (loftMatch) { currentLoftCode = loftMatch[1]; currentLoft = loftMatch[2].trim(); return; }
 
         const m = line.match(rowRe);
         if (!m) return;
 
-        const [, , yy, clubCode, digits, sex, cultureCode, , , entryTime] = m;
+        const [, birdNo, yy, clubCode, digits, sex, cultureCode, chipCode, day, entryTime, entryOrder] = m;
         const culture = CULTURE_CODE_MAP[cultureCode.toUpperCase()];
         const ringNumber = `${yy}-${digits}${sex.toUpperCase()}`;
 
@@ -2697,15 +2709,18 @@ function parseTaurisEntryList(text) {
         }
         entries.push({
             loftName: currentLoft,
+            loftCode: currentLoftCode,
             ringNumber,
             culture,
             clubCode,
-            entryTime
+            birdNo,
+            chipCode: chipCode.toUpperCase(),
+            entryDate: yearMonth ? `${yearMonth}-${day}` : null,
+            entryTime,
+            entryOrder: parseInt(entryOrder, 10)
         });
     });
 
-    const dateMatch = text.match(/(\d{2})\.(\d{2})\.(\d{2})-\d{2}:\d{2}:\d{2}/);
-    if (dateMatch) meta.printedDate = `20${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
     return { entries, skipped, meta };
 }
 
@@ -2750,7 +2765,11 @@ async function handleImportTxtFile(event) {
             `Unrecognised (skipped): ${skipped.length}` +
             (skipped.length ? `\n  ${skipped.join('\n  ')}` : '') +
             `\n\nEntries are added as "Registered" (no trapping time).`;
-        if (fresh.length === 0 || !confirm(msg)) return;
+        if (fresh.length === 0) {
+            alert(`Nothing to import: all ${duplicates.length} entries already exist in this race.`);
+            return;
+        }
+        if (!confirm(msg)) return;
 
         const baseId = Date.now();
         fresh.forEach((e, i) => {
@@ -2760,6 +2779,12 @@ async function handleImportTxtFile(event) {
                 loftName: e.loftName,
                 ringNumber: e.ringNumber,
                 culture: e.culture,
+                birdNo: e.birdNo,
+                chipCode: e.chipCode,
+                entryDate: e.entryDate,
+                entryTime: e.entryTime,
+                entryOrder: e.entryOrder,
+                loftCode: e.loftCode,
                 distance: null,
                 trappingTime: null,
                 club: 'CNRPA',
@@ -2779,5 +2804,18 @@ async function handleImportTxtFile(event) {
     } catch (error) {
         console.error('Import failed:', error);
         showNotification('Import failed: ' + error.message, 'error');
+    }
+}
+
+
+// Save a jsPDF document. Inside the Android app (WebView) normal downloads don't work,
+// so the PDF is handed to the app through the "PdfBridge" channel; in a browser we use doc.save().
+function savePdfFile(doc, fileName) {
+    if (window.PdfBridge && typeof window.PdfBridge.postMessage === 'function') {
+        const dataUri = doc.output('datauristring');
+        const base64 = dataUri.substring(dataUri.indexOf('base64,') + 7);
+        window.PdfBridge.postMessage(JSON.stringify({ fileName, base64 }));
+    } else {
+        doc.save(fileName);
     }
 }
